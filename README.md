@@ -1,278 +1,234 @@
-# AWS Infrastructure as Code with Terraform
+# AWS Infrastructure on Terraform
 
-A hands-on AWS infrastructure engineering project focused on secure, repeatable, and cost-conscious cloud infrastructure provisioning using Terraform.
+\<p align="center">
+&#x20; \<strong>Secure. Repeatable. Cost-conscious.\</strong>
+&#x20; \<br/>
+&#x20; Infrastructure as Code on Amazon Web Services, built with Terraform.
+&#x20; \<br/>\<br/>
+&#x20; \<img src="[https://img.shields.io/badge/AWS-ap--south--1-FF9900?logo=amazonaws&logoColor=white](https://img.shields.io/badge/AWS-ap--south--1-FF9900?logo=amazonaws\&logoColor=white)" />
+&#x20; \<img src="[https://img.shields.io/badge/Terraform-1.16-7B42BC?logo=terraform&logoColor=white](https://img.shields.io/badge/Terraform-1.16-7B42BC?logo=terraform\&logoColor=white)" />
+&#x20; \<img src="[https://img.shields.io/badge/OS-Amazon%20Linux%202023-232F3E?logo=amazonaws](https://img.shields.io/badge/OS-Amazon%20Linux%202023-232F3E?logo=amazonaws)" />
+&#x20; \<img src="[https://img.shields.io/badge/Status-In%20Progress-blue](https://img.shields.io/badge/Status-In%20Progress-blue)" />
+\</p>
 
-This project provisions a multi-AZ VPC, public and private subnets, an EC2 instance, secure access through AWS Systems Manager, VPC Flow Logs, and remote Terraform state management using Amazon S3.
+---
 
-## Project objectives
+A personal cloud engineering project focused on designing and provisioning secure AWS infrastructure using Terraform.
 
-- Provision AWS infrastructure using Infrastructure as Code.
-- Build a secure and segmented VPC architecture.
-- Apply least-privilege IAM and network security controls.
-- Access EC2 without exposing SSH.
-- Centralize network traffic logging.
-- Manage Terraform state remotely with S3 versioning and locking.
-- Prepare the infrastructure for automated CI/CD.
+The goal is simple: build infrastructure that is **reproducible, secure, observable and maintainable** — not just resources that work.
+
+## At a glance
+
+|                    |                                      |
+| :----------------- | :----------------------------------- |
+| **Cloud provider** | AWS                                  |
+| **Region**         | Mumbai (`ap-south-1`)                |
+| **Networking**     | VPC, 2 AZs, 4 subnets                |
+| **Compute**        | EC2 · Amazon Linux 2023 · `t3.micro` |
+| **Access**         | AWS Systems Manager                  |
+| **Monitoring**     | VPC Flow Logs · CloudWatch           |
+| **Infrastructure** | Terraform                            |
+| **Remote state**   | S3 · Versioning · Native locking     |
 
 ## Architecture
 
+The infrastructure is split into a network layer, compute layer and AWS management services.
+
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'primaryColor':'#EAF2FF','primaryTextColor':'#172B4D','primaryBorderColor':'#5276A7','lineColor':'#718096','secondaryColor':'#E9F7F1','tertiaryColor':'#F3F4F6','fontFamily':'Arial'}}}%%
 flowchart TB
-    Internet((Internet))
 
-    subgraph AWS["AWS Account - ap-south-1"]
-        subgraph VPC["VPC - 10.0.0.0/16"]
-            IGW[Internet Gateway]
+    Internet(("Internet"))
 
-            subgraph AZ1["Availability Zone ap-south-1a"]
-                PUB1[Public Subnet]
-                PRIV1[Private Subnet]
-                EC2[EC2 - Amazon Linux 2023]
+    subgraph AWS["AWS ACCOUNT · ap-south-1"]
+        direction TB
+
+        subgraph NETWORK["NETWORK · VPC 10.0.0.0/16"]
+            direction TB
+            IGW["Internet Gateway"]
+
+            subgraph AZ1["Availability Zone · ap-south-1a"]
+                direction LR
+                PUB1["Public subnet"]
+                EC2["EC2 · t3.micro<br/>Amazon Linux 2023"]
+                PRIV1["Private subnet"]
+                PUB1 --> EC2
             end
 
-            subgraph AZ2["Availability Zone ap-south-1b"]
-                PUB2[Public Subnet]
-                PRIV2[Private Subnet]
+            subgraph AZ2["Availability Zone · ap-south-1b"]
+                direction LR
+                PUB2["Public subnet"]
+                PRIV2["Private subnet"]
             end
 
-            SG[Security Group - No Inbound Rules]
-            IAM[IAM Instance Profile]
-            SSM[AWS Systems Manager]
-            FL[VPC Flow Logs]
-            CW[CloudWatch Log Group]
+            IGW --> PUB1
+            IGW --> PUB2
         end
 
-        S3[(S3 Terraform State)]
+        subgraph SECURITY["COMPUTE SECURITY"]
+            direction LR
+            SG["Security Group<br/>No inbound · HTTPS outbound"]
+            ROLE["IAM Instance Profile"]
+            SSM["Systems Manager<br/>Session Manager"]
+        end
+
+        subgraph OBSERVABILITY["OBSERVABILITY"]
+            direction LR
+            FLOW["VPC Flow Logs"]
+            CW["CloudWatch Log Group<br/>365-day retention"]
+            FLOW --> CW
+        end
+
+        subgraph STATE["TERRAFORM STATE"]
+            direction LR
+            TF["Terraform CLI"]
+            S3[("Amazon S3<br/>Encrypted · Versioned · Locked")]
+            TF --> S3
+        end
+
+        EC2 -.-> SG
+        EC2 -.-> ROLE
+        EC2 -->|"HTTPS · 443"| SSM
+        NETWORK -.-> FLOW
     end
 
     Internet --> IGW
-    IGW --> PUB1
-    IGW --> PUB2
-    PUB1 --> EC2
-    EC2 --- SG
-    EC2 --- IAM
-    EC2 --> SSM
-    VPC --> FL
-    FL --> CW
-    Terraform[Terraform CLI] --> S3
+
+    classDef network fill:#EAF2FF,stroke:#5276A7,color:#172B4D,stroke-width:1.5px;
+    classDef compute fill:#DCEAFE,stroke:#2563EB,color:#172B4D,stroke-width:2px;
+    classDef security fill:#E9F7F1,stroke:#299764,color:#174D35;
+    classDef monitoring fill:#FFF4DF,stroke:#D69E36,color:#62430D;
+    classDef state fill:#F1EAFE,stroke:#8762C5,color:#40276B;
+
+    class IGW,PUB1,PUB2,PRIV1,PRIV2 network;
+    class EC2 compute;
+    class SG,ROLE,SSM security;
+    class FLOW,CW monitoring;
+    class TF,S3 state;
 ```
 
-## Infrastructure components
+\<sub>Note: EC2 runs in the public subnet with an explicitly associated public IPv4 address. The security group has no inbound rules. Private subnets have no NAT Gateway or internet route. Terraform state is stored outside the VPC in S3.\</sub>
 
-| Component          | Implementation                   |
-| ------------------ | -------------------------------- |
-| AWS Region         | Mumbai (`ap-south-1`)            |
-| VPC CIDR           | `10.0.0.0/16`                    |
-| Availability Zones | Two                              |
-| Public subnets     | Two                              |
-| Private subnets    | Two                              |
-| Internet Gateway   | One                              |
-| Compute            | Amazon Linux 2023, `t3.micro`    |
-| Root storage       | 30 GB encrypted gp3              |
-| Instance access    | AWS Systems Manager              |
-| Security Group     | No inbound rules; HTTPS outbound |
-| Instance metadata  | IMDSv2 required                  |
-| Network monitoring | VPC Flow Logs                    |
-| Log destination    | CloudWatch Logs                  |
-| Log retention      | 365 days                         |
-| Terraform backend  | Amazon S3                        |
-| State locking      | Native S3 lockfile               |
+## What has been implemented
 
-## Security implementation
+| Area               | Implementation                                    |
+| ------------------ | ------------------------------------------------- |
+| VPC                | Custom `10.0.0.0/16` network                      |
+| Subnetting         | Public and private subnets across two AZs         |
+| Routing            | Internet Gateway and separate route tables        |
+| Compute            | Amazon Linux 2023 EC2 instance                    |
+| Remote access      | Session Manager, no SSH ingress                   |
+| IAM                | Dedicated EC2 role and instance profile           |
+| Security           | IMDSv2, encrypted EBS, restricted security groups |
+| Traffic monitoring | VPC Flow Logs to CloudWatch                       |
+| State management   | S3 backend with versioning and native locking     |
 
-### Network security
+## Security decisions
 
-- Separate public and private subnets across two Availability Zones.
-- Automatic public IP assignment disabled on public subnets.
-- No inbound SSH access to EC2.
-- Restricted default VPC security group.
-- Private subnets have no NAT Gateway or internet route.
+A few deliberate choices shape this architecture:
 
-### Identity and access
+- **No SSH exposure:** administrative access through Systems Manager.
+- **Least privilege:** dedicated IAM roles rather than broad permissions.
+- **IMDSv2:** token-based instance metadata access is required.
+- **Encrypted storage:** encrypted gp3 root volume.
+- **Network visibility:** VPC Flow Logs capture all traffic.
+- **Protected state:** remote S3 state with versioning, encryption and locking.
+- **Cost awareness:** no NAT Gateway or unnecessary always-on networking services.
 
-- Dedicated EC2 IAM role.
-- `AmazonSSMManagedInstanceCore` attached to the instance role.
-- Session Manager used for administrative access.
+See [SECURITY-DECISIONS.md](SECURITY-DECISIONS.md) for the reasoning and trade-offs.
 
-### Compute security
-
-- Encrypted EBS root volume.
-- IMDSv2 enforced.
-- No SSH key pair required for Session Manager access.
-
-### State security
-
-- S3 remote backend.
-- S3 versioning enabled.
-- AES-256 server-side encryption.
-- S3 public access fully blocked.
-- Native state locking with `use_lockfile = true`.
-
-See [SECURITY-DECISIONS.md](SECURITY-DECISIONS.md) for implementation details and trade-offs.
-
-## Repository structure
+## Repository layout
 
 ```text
-aws-terraform-infrastructure/
-├── .gitignore
-├── .terraform.lock.hcl
-├── backend.tf
-├── ec2.tf
-├── flow-logs.tf
-├── main.tf
-├── outputs.tf
-├── provider.tf
-├── security.tf
-├── variables.tf
-├── versions.tf
+.
+├── backend.tf          # S3 remote state configuration
+├── ec2.tf              # EC2 instance and AMI lookup
+├── flow-logs.tf        # VPC Flow Logs and CloudWatch
+├── main.tf             # VPC, subnets and routing
+├── outputs.tf          # Infrastructure outputs
+├── provider.tf         # AWS provider and default tags
+├── security.tf         # IAM roles and security groups
+├── variables.tf        # Configurable inputs
+├── versions.tf         # Terraform and provider versions
 ├── SECURITY-DECISIONS.md
 └── README.md
 ```
 
-## Prerequisites
+## Getting started
 
-- AWS account with appropriately scoped IAM permissions.
-- AWS CLI v2.
-- Terraform CLI (version 1.5 or later).
-- Git.
-- Checkov.
-- Session Manager plugin for local Session Manager access.
+**Requirements:** Terraform, AWS CLI v2, Git, Checkov and the Session Manager plugin.
 
-## Deployment
-
-### Clone the repository
+### 1. Clone
 
 ```bash
 git clone https://github.com/Krips24/AWS-Terraform-Infrastructure.git
 cd AWS-Terraform-Infrastructure
 ```
 
-### Configure AWS authentication
+### 2. Authenticate
 
 ```bash
 aws login --remote --region ap-south-1
 aws sts get-caller-identity
 ```
 
-### Initialize Terraform
+### 3. Initialize and validate
 
 ```bash
 terraform init
-```
-
-### Format and validate
-
-```bash
 terraform fmt -check -recursive
 terraform validate
 ```
 
-### Run a security scan
+### 4. Security scan
 
 ```bash
 checkov -d . --framework terraform
 ```
 
-### Review the infrastructure plan
+### 5. Review and deploy
 
 ```bash
 terraform plan
-```
-
-Deploy only after reviewing the plan:
-
-```bash
 terraform apply
 ```
 
-**Important:** The current backend configuration references the author's S3 state bucket. Anyone reusing this repository must configure their own S3 backend bucket before running `terraform init`. Never use another person's state bucket.
+Always review the plan before applying changes.
 
-## Accessing EC2 through Session Manager
+**Backend note:** the current backend configuration points to the author's S3 bucket. Configure your own S3 bucket before initializing a copy of this project. Never use another person's Terraform state bucket.
 
-Retrieve the instance ID:
+### Connect to EC2
 
 ```bash
 terraform output ec2_instance_id
-```
-
-Connect:
-
-```bash
 aws ssm start-session --target <INSTANCE_ID>
 ```
 
-No inbound SSH rule is required.
+No SSH key or inbound SSH rule is required.
 
-## Terraform remote state
+## Cost awareness
 
-Terraform state is stored remotely in Amazon S3.
+This is a learning environment, not a zero-cost deployment.
 
-- Region: `ap-south-1`
-- Encryption: Enabled
-- Versioning: Enabled
-- Public access: Blocked
-- State locking: `use_lockfile = true`
+Potential charges include:
 
-The backend bucket is created and secured separately from the infrastructure managed by this Terraform configuration.
+- EC2 instance runtime
+- EBS storage
+- Public IPv4 address
+- CloudWatch Logs ingestion and retention
+- S3 storage and requests
 
-Never commit Terraform state files, credentials, or secret values to source control.
+The infrastructure avoids a NAT Gateway to reduce recurring costs. Resources and billing should be monitored, and unused infrastructure should be removed.
 
-## Cost considerations
-
-This is a personal learning environment, not a zero-cost deployment.
-
-Potential billable resources include:
-
-- EC2 instance runtime.
-- 30 GB gp3 EBS volume.
-- Public IPv4 address.
-- VPC Flow Logs ingestion.
-- CloudWatch Logs storage and retention.
-- S3 storage and requests.
-
-The architecture intentionally avoids a NAT Gateway to reduce recurring costs.
-
-Monitor AWS billing and remove resources when they are no longer needed.
-
-## Validation and testing
-
-Completed validation during development includes:
-
-- Terraform formatting and validation.
-- Successful infrastructure deployment.
-- Terraform plan reporting no infrastructure changes.
-- EC2 instance running successfully.
-- Session Manager registration and connection.
-- S3 remote state initialization and verification.
-- Checkov security scanning during development.
-
-## Roadmap
-
-- [x] Multi-AZ VPC and subnet architecture
-- [x] Internet Gateway and route tables
-- [x] Security Groups and IAM roles
-- [x] EC2 provisioning
-- [x] Systems Manager access
-- [x] VPC Flow Logs
-- [x] S3 remote state and locking
-- [x] GitHub repository
-- [ ] GitHub Actions CI/CD
-- [ ] AWS OIDC authentication
-- [ ] Automated Terraform plan on pull requests
-- [ ] Automated security checks
-- [ ] Infrastructure testing and failure scenarios
-- [ ] Final architecture and cost documentation
-
-## Author
+## About
 
 **Krapansh Shrivastava**
+Full Stack Developer · DevOps Engineer · AWS Cloud
 
-Full Stack Developer | DevOps Engineer | AWS Cloud Enthusiast
-
-- GitHub: [https://github.com/Krips24](https://github.com/Krips24)
-- LinkedIn: [https://www.linkedin.com/in/krapanshshrivastava/](https://www.linkedin.com/in/krapanshshrivastava/)
-- Portfolio: [https://krapansh-portfolio.vercel.app/](https://krapansh-portfolio.vercel.app/)
+[GitHub](https://github.com/Krips24) · [LinkedIn](https://www.linkedin.com/in/krapanshshrivastava/) · [Portfolio](https://krapansh-portfolio.vercel.app/)
 
 ---
 
-Built as a practical AWS Cloud Engineering portfolio project.
+\<p align="center">
+&#x20; \<sub>Built to learn, engineer and document real-world AWS infrastructure practices.\</sub>
+\</p>
