@@ -10,6 +10,7 @@ override.tf
 override.tf.json
 *_override.tf
 *_override.tf.json
+github-oidc-trust-policy.json
 
 # Terraform backups
 *.backup

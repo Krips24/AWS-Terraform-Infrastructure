@@ -1,0 +1,83 @@
+
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadEC2AndVPCResources",
+      "Effect": "Allow",
+      "Action": "ec2:Describe*",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadIAMRoles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies"
+      ],
+      "Resource": "arn:aws:iam::388839923553:role/aws-infrastructure-*"
+    },
+    {
+      "Sid": "ReadIAMInstanceProfiles",
+      "Effect": "Allow",
+      "Action": "iam:GetInstanceProfile",
+      "Resource": "arn:aws:iam::388839923553:instance-profile/aws-infrastructure-*"
+    },
+    {
+      "Sid": "ListInstanceProfilesForRole",
+      "Effect": "Allow",
+      "Action": "iam:ListInstanceProfilesForRole",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadCloudWatchLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:DescribeLogGroups",
+        "logs:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadKMSKey",
+      "Effect": "Allow",
+      "Action": [
+        "kms:DescribeKey",
+        "kms:ListResourceTags"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "TerraformStateBucketAccess",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetBucketLocation",
+        "s3:ListBucket"
+      ],
+      "Resource": "arn:aws:s3:::krapansh-terraform-state-388839923553-ap-south-1",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "aws-terraform-infrastructure/terraform.tfstate",
+            "aws-terraform-infrastructure/terraform.tfstate.tflock"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "TerraformStateObjectAccess",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::krapansh-terraform-state-388839923553-ap-south-1/aws-terraform-infrastructure/terraform.tfstate",
+        "arn:aws:s3:::krapansh-terraform-state-388839923553-ap-south-1/aws-terraform-infrastructure/terraform.tfstate.tflock"
+      ]
+    }
+  ]
+}
