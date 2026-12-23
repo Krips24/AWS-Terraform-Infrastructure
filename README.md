@@ -9,6 +9,9 @@
   <img src="https://img.shields.io/badge/Cloud-AWS_Mumbai-FF9900?style=for-the-badge" alt="AWS Mumbai">
   <img src="https://img.shields.io/badge/Terraform-1.16-7B42BC?style=for-the-badge&logo=terraform&logoColor=white" alt="Terraform 1.16">
   <img src="https://img.shields.io/badge/SSH_Ports_Open-0-16A34A?style=for-the-badge" alt="Zero open SSH ports">
+  <img src="https://img.shields.io/badge/Remote_State-S3-569A31?style=for-the-badge&logo=amazons3&logoColor=white" alt="S3 Remote State">
+  <img src="https://img.shields.io/badge/AWS_OIDC-GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="GitHub Actions OIDC">
+  <img src="https://img.shields.io/badge/KMS-Encryption-CC0000?style=for-the-badge" alt="KMS Encryption">
   <img src="https://img.shields.io/badge/Scanned_with-Checkov-4B32C3?style=for-the-badge" alt="Checkov">
 </p>
 
@@ -59,51 +62,9 @@ flowchart LR
 
 ## 🏗️ The big picture
 
-```mermaid
-flowchart TB
-    ADMIN(["👨‍💻 Administrator"])
-
-    subgraph AWS["☁️ AWS · Mumbai · ap-south-1"]
-        SSM["📞 AWS Systems Manager<br/>service endpoints"]
-
-        subgraph VPC["🏙️ VPC · 10.0.0.0/16"]
-            IGW{{"🚪 Internet Gateway"}}
-
-            subgraph AZA["Availability Zone A · ap-south-1a"]
-                subgraph PUB1["🟢 Public subnet"]
-                    EC2["💻 EC2 t3.micro<br/>Amazon Linux 2023"]
-                end
-                PRIV1["🔒 Private subnet"]
-            end
-
-            subgraph AZB["Availability Zone B · ap-south-1b"]
-                PUB2["🟢 Public subnet"]
-                PRIV2["🔒 Private subnet"]
-            end
-        end
-
-        CW["📊 CloudWatch Logs"]
-        S3[("🗄️ S3<br/>Terraform state")]
-    end
-
-    ADMIN -->|"authenticates and<br/>requests a session"| SSM
-    EC2 -->|"SSM Agent<br/>outbound HTTPS 443"| IGW
-    IGW -->|"HTTPS 443"| SSM
-    VPC -.->|"flow logs"| CW
-    ADMIN -->|"runs Terraform"| S3
-
-    classDef person fill:#dbeafe,stroke:#2563eb,color:#1e3a8a,stroke-width:2px
-    classDef compute fill:#ffedd5,stroke:#ea580c,color:#7c2d12,stroke-width:3px
-    classDef public fill:#dcfce7,stroke:#16a34a,color:#14532d
-    classDef private fill:#e2e8f0,stroke:#475569,color:#0f172a
-    classDef service fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
-
-    class ADMIN person
-    class EC2 compute
-    class PUB2,IGW public
-    class PRIV1,PRIV2 private
-    class SSM,CW,S3 service
-```
+<p align="center">
+  <img src="docs/architecture.svg" alt="AWS architecture and GitHub Actions workflow" width="100%">
+</p>
 
 > **Availability:** the network spans two Availability Zones for architectural separation. The current compute deployment uses one EC2 instance and does not provide application-level high availability.
 
@@ -176,7 +137,8 @@ flowchart TB
 | IAM | Dedicated EC2 role | The server has its own identity, with no stored access keys |
 | Metadata | IMDSv2 required | Makes credential theft much harder |
 | Disk | Encrypted gp3 volume | Data is unreadable at rest |
-| Traffic records | Flow Logs for all traffic, kept 365 days | A year of history to investigate |
+| Traffic records | Flow Logs for all traffic, kept 365 days | Each log is retained for up to 365 days |
+| Log encryption | Customer-managed KMS key | Control over who can decrypt the logs |
 | Terraform state | Encrypted, versioned, locked | Protected, recoverable, one change at a time |
 
 📄 Trade-offs and reasoning: [SECURITY-DECISIONS.md](SECURITY-DECISIONS.md)
@@ -192,6 +154,36 @@ flowchart LR
     classDef m fill:#fef3c7,stroke:#d97706,color:#78350f,stroke-width:2px
     class T,F,C,R m
 ```
+
+### 🔑 Encryption at the logging layer
+
+VPC Flow Logs are delivered to CloudWatch Logs, where a customer-managed AWS KMS key protects log data at rest.
+
+```mermaid
+flowchart LR
+    VPC["🏙️ VPC traffic"] --> FLOW["📹 VPC Flow Logs"]
+    FLOW --> CW["📊 CloudWatch Logs"]
+    CW <-->|"Encrypt / Decrypt"| KMS["🔑 AWS KMS key"]
+    CW --> RET["🗓️ 365-day retention"]
+
+    classDef network fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef security fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    classDef storage fill:#fef3c7,stroke:#d97706,color:#78350f
+    class VPC,FLOW network
+    class KMS security
+    class CW,RET storage
+```
+
+| Control | Implementation |
+|:--|:--|
+| Encryption | Customer-managed AWS KMS key |
+| Key type | Symmetric encryption |
+| Key rotation | Enabled, automatic annual rotation |
+| Key policy | CloudWatch Logs service principal with log-group-specific encryption context |
+| Log retention | 365 days |
+| Region | `ap-south-1` |
+
+The key is managed through Terraform, with a 30-day deletion waiting period to reduce the risk of accidental permanent deletion. It must stay enabled for CloudWatch Logs to decrypt the data it protects.
 
 ---
 
@@ -233,40 +225,104 @@ flowchart LR
     class CODE,TF,STATE,REAL,PLAN x
 ```
 
+### 🔐 GitHub Actions: passwordless AWS authentication
+
+GitHub Actions authenticates with AWS IAM using OpenID Connect (OIDC). No long-lived AWS access keys are stored in GitHub secrets.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Dev as 👨‍💻 Developer
+    participant GH as 📦 GitHub Actions
+    participant OIDC as 🔐 GitHub OIDC
+    participant IAM as 🪪 AWS IAM and STS
+    participant TF as 🤖 Terraform
+    participant AWS as ☁️ AWS
+
+    Dev->>GH: Push to main
+    GH->>OIDC: Request identity token
+    OIDC-->>GH: Signed OIDC token
+    GH->>IAM: Assume role with web identity
+    IAM->>IAM: Validate repository and branch trust
+    IAM-->>GH: Temporary AWS credentials
+    GH->>TF: Initialize and plan
+    TF->>AWS: Read state and current resources
+    TF-->>GH: Terraform plan result
+```
+
+On every push to `main`, the workflow runs formatting and validation checks, a Checkov security scan, OIDC authentication, S3 backend initialization and a Terraform plan. The IAM trust policy is restricted to that branch.
+
+> **Deployment policy:** GitHub Actions only validates and plans. Changes are applied manually after reviewing the plan.
+
 ---
 
 ## 🧰 Toolbox
 
 | Area | Tools |
 |:--|:--|
-| Infrastructure as Code | Terraform |
-| Compute and network | Amazon EC2, Amazon VPC |
-| Access and identity | AWS IAM, AWS Systems Manager |
-| Observability | VPC Flow Logs, Amazon CloudWatch |
-| Storage | Amazon S3 |
+| Infrastructure as Code | Terraform 1.16 |
+| Compute and networking | Amazon EC2, Amazon VPC, Internet Gateway, Route Tables |
+| Access and identity | AWS IAM, Instance Profiles, AWS Systems Manager |
+| Observability | VPC Flow Logs, Amazon CloudWatch Logs |
+| Encryption | AWS KMS, encrypted EBS, S3 encryption |
+| Remote state | Amazon S3, versioning, native state locking |
+| CI/CD | GitHub Actions |
+| Authentication | GitHub OIDC, AWS STS |
 | Security scanning | Checkov |
+| Version control | Git, GitHub |
 
 <details>
 <summary><strong>📁 Project structure</strong></summary>
 
 ```text
 .
-├── backend.tf              # Where state is stored
-├── provider.tf             # AWS provider settings
-├── versions.tf             # Version constraints
-├── variables.tf            # Inputs
-├── main.tf                 # Core infrastructure
-├── security.tf             # Security rules
-├── ec2.tf                  # Server
-├── flow-logs.tf            # Network monitoring
-├── outputs.tf              # Useful values after deploy
-├── .terraform.lock.hcl     # Locked provider versions
+├── .github/
+│   └── workflows/
+│       └── terraform.yml       # Terraform CI/CD pipeline
+├── docs/
+│   └── architecture.svg        # Architecture diagram
+├── backend.tf                  # S3 remote state configuration
+├── provider.tf                 # AWS provider settings and default tags
+├── versions.tf                 # Terraform and provider constraints
+├── variables.tf                # Configurable inputs
+├── main.tf                     # VPC, subnets and route tables
+├── security.tf                 # Security groups and EC2 IAM access
+├── ec2.tf                      # EC2 instance configuration
+├── flow-logs.tf                # VPC Flow Logs, CloudWatch and KMS
+├── outputs.tf                  # Infrastructure outputs
+├── .terraform.lock.hcl         # Locked provider versions
 ├── .gitignore
-├── SECURITY-DECISIONS.md
+├── SECURITY-DECISIONS.md       # Security decisions and trade-offs
 └── README.md
 ```
 
 </details>
+
+---
+
+## 📊 Implementation summary
+
+The infrastructure has been deployed and verified in AWS Mumbai (`ap-south-1`).
+
+| Component | Implementation | Status |
+|:--|:--|:--|
+| VPC | `10.0.0.0/16` | Deployed |
+| Availability Zones | 2 | Deployed |
+| Public subnets | 2 | Deployed |
+| Private subnets | 2 | Deployed |
+| EC2 | `t3.micro`, Amazon Linux 2023 | Running |
+| SSH access | No inbound SSH rules | Verified |
+| Session Manager | Secure remote access | Verified |
+| EBS | Encrypted gp3 volume | Deployed |
+| VPC Flow Logs | All traffic | Active |
+| CloudWatch Logs | 365-day retention | Verified |
+| KMS | Customer-managed key and rotation | Verified |
+| Terraform state | S3 remote backend with locking | Verified |
+| GitHub Actions | OIDC authentication and Terraform plan | Passed |
+
+**Validation:** formatting and validation completed, Checkov scanning integrated, GitHub Actions validation and security jobs passed, OIDC role assumption tested, remote state migrated, and the final plan reported no infrastructure changes.
+
+> **Architecture note:** this is a learning project, not a highly available application deployment. Only the network spans two Availability Zones.
 
 ---
 
@@ -307,20 +363,30 @@ aws ssm start-session \
 
 ---
 
-## 💰 Cost
+## 💰 Cost and resource management
+
+| Resource | Cost consideration |
+|:--|:--|
+| EC2 `t3.micro` | Instance runtime charges may apply |
+| EBS gp3, 30 GB | Storage charges may apply |
+| Public IPv4 | Hourly charges may apply |
+| CloudWatch Logs and Flow Logs | Ingestion and storage charges may apply |
+| Customer-managed KMS key | Monthly key charge and request charges may apply |
+| S3 remote state | Storage and request charges may apply |
+| NAT Gateway | Not deployed, so no hourly or data-processing charges |
 
 > [!WARNING]
-> This is a learning environment, **not** a free one. EC2, EBS, public IPv4, CloudWatch Logs and S3 may all be charged.
+> AWS services are not necessarily free, even with a free-tier account or promotional credits. Check current pricing and your billing dashboard.
 
-Skipping the NAT Gateway avoids its hourly charge. When you are done, clean up:
+### Cleanup
+
+`terraform destroy` also removes the Flow Log group and schedules the KMS key for deletion, so export any logs you need first.
 
 ```bash
 terraform destroy
 ```
 
-This destroys resources managed by the Terraform configuration. The separately created S3 backend bucket and its state files are not automatically removed.
-
-Then check the AWS billing console for anything left over.
+This destroys resources managed by the root configuration. The separately created S3 backend bucket and its state files are not automatically deleted. Afterwards, check for remaining resources, KMS keys pending deletion, log groups, S3 buckets and billing charges.
 
 ---
 
