@@ -27,8 +27,12 @@ data "aws_ami" "amazon_linux" {
 
 # EC2 instance
 resource "aws_instance" "main" {
+  #checkov:skip=CKV_AWS_88:Public IP retained for SSM connectivity without NAT Gateway or paid VPC endpoints. No inbound security-group rules are permitted.
+  #checkov:skip=CKV_AWS_126:Basic monitoring is sufficient for this low-cost lab instance. Detailed monitoring incurs additional CloudWatch charges.
   ami           = data.aws_ami.amazon_linux.id
   instance_type = "t3.micro"
+  ebs_optimized = true
+  monitoring    = false
 
   subnet_id                   = aws_subnet.public["ap-south-1a"].id
   vpc_security_group_ids      = [aws_security_group.ec2_ssm.id]
