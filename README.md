@@ -46,7 +46,7 @@ flowchart LR
 |:--|:--|
 | 📝 The blueprint | Terraform code |
 | 🏙️ Your own fenced plot of land | VPC (Virtual Private Cloud) |
-| 🏘️ Two separate neighbourhoods, in case one has a power cut | Availability Zones |
+| 🏘️ Two separate neighbourhoods (only one has a computer in it today) | Availability Zones |
 | 🚪 Rooms facing the street, and rooms at the back | Public and private subnets |
 | 💻 The computer doing the work | EC2 instance |
 | 💂 The guard at the door | Security Group |
@@ -62,10 +62,9 @@ flowchart LR
 ```mermaid
 flowchart TB
     ADMIN(["👨‍💻 Administrator"])
-    NET(("🌐 Internet"))
 
     subgraph AWS["☁️ AWS · Mumbai · ap-south-1"]
-        SSM["📞 Systems Manager"]
+        SSM["📞 AWS Systems Manager<br/>service endpoints"]
 
         subgraph VPC["🏙️ VPC · 10.0.0.0/16"]
             IGW{{"🚪 Internet Gateway"}}
@@ -87,11 +86,9 @@ flowchart TB
         S3[("🗄️ S3<br/>Terraform state")]
     end
 
-    ADMIN -->|"signs in"| SSM
-    EC2 -->|"outbound HTTPS"| IGW
-    IGW --> NET
-    IGW -.->|"route to"| PUB2
-    EC2 -.->|"reaches, via the gateway"| SSM
+    ADMIN -->|"authenticates and<br/>requests a session"| SSM
+    EC2 -->|"SSM Agent<br/>outbound HTTPS 443"| IGW
+    IGW -->|"HTTPS 443"| SSM
     VPC -.->|"flow logs"| CW
     ADMIN -->|"runs Terraform"| S3
 
@@ -101,14 +98,16 @@ flowchart TB
     classDef private fill:#e2e8f0,stroke:#475569,color:#0f172a
     classDef service fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
 
-    class ADMIN,NET person
+    class ADMIN person
     class EC2 compute
     class PUB2,IGW public
     class PRIV1,PRIV2 private
     class SSM,CW,S3 service
 ```
 
-> **Good to know:** the private subnets have no NAT Gateway and no internet route. They are fully isolated, and there is no NAT bill.
+> **Availability:** the network spans two Availability Zones for architectural separation. The current compute deployment uses one EC2 instance and does not provide application-level high availability.
+
+> **Private subnets:** they have no internet route or NAT Gateway. They retain local VPC connectivity.
 
 ---
 
@@ -125,7 +124,7 @@ sequenceDiagram
     participant SSM as 📞 Systems Manager
     participant EC2 as 💻 EC2 Server
 
-    EC2->>SSM: Calls out over HTTPS (443)
+    EC2->>SSM: SSM Agent calls out over HTTPS (443) via the Internet Gateway
     Admin->>SSM: Signs in and asks for a session
     SSM->>SSM: Checks IAM permissions
     SSM-->>EC2: Passes the request down the open line
@@ -318,6 +317,8 @@ Skipping the NAT Gateway avoids its hourly charge. When you are done, clean up:
 ```bash
 terraform destroy
 ```
+
+This destroys resources managed by the Terraform configuration. The separately created S3 backend bucket and its state files are not automatically removed.
 
 Then check the AWS billing console for anything left over.
 
