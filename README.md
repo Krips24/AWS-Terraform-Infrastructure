@@ -1,234 +1,333 @@
-# AWS Infrastructure on Terraform
+<h1 align="center">☁️ AWS Infrastructure as Code with Terraform</h1>
 
-\<p align="center">
-&#x20; \<strong>Secure. Repeatable. Cost-conscious.\</strong>
-&#x20; \<br/>
-&#x20; Infrastructure as Code on Amazon Web Services, built with Terraform.
-&#x20; \<br/>\<br/>
-&#x20; \<img src="[https://img.shields.io/badge/AWS-ap--south--1-FF9900?logo=amazonaws&logoColor=white](https://img.shields.io/badge/AWS-ap--south--1-FF9900?logo=amazonaws\&logoColor=white)" />
-&#x20; \<img src="[https://img.shields.io/badge/Terraform-1.16-7B42BC?logo=terraform&logoColor=white](https://img.shields.io/badge/Terraform-1.16-7B42BC?logo=terraform\&logoColor=white)" />
-&#x20; \<img src="[https://img.shields.io/badge/OS-Amazon%20Linux%202023-232F3E?logo=amazonaws](https://img.shields.io/badge/OS-Amazon%20Linux%202023-232F3E?logo=amazonaws)" />
-&#x20; \<img src="[https://img.shields.io/badge/Status-In%20Progress-blue](https://img.shields.io/badge/Status-In%20Progress-blue)" />
-\</p>
+<p align="center">
+  <strong>A private, monitored corner of the cloud, built entirely from code.</strong><br>
+  No clicking through dashboards. No open SSH door. Every piece is written down, reviewable and repeatable.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Cloud-AWS_Mumbai-FF9900?style=for-the-badge" alt="AWS Mumbai">
+  <img src="https://img.shields.io/badge/Terraform-1.16-7B42BC?style=for-the-badge&logo=terraform&logoColor=white" alt="Terraform 1.16">
+  <img src="https://img.shields.io/badge/SSH_Ports_Open-0-16A34A?style=for-the-badge" alt="Zero open SSH ports">
+  <img src="https://img.shields.io/badge/Scanned_with-Checkov-4B32C3?style=for-the-badge" alt="Checkov">
+</p>
+
+<p align="center">
+  <a href="#-the-30-second-story">The story</a> ·
+  <a href="#️-the-big-picture">Architecture</a> ·
+  <a href="#-security">Security</a> ·
+  <a href="#️-from-code-to-cloud">Workflow</a> ·
+  <a href="#-run-it-yourself">Run it</a>
+</p>
 
 ---
 
-A personal cloud engineering project focused on designing and provisioning secure AWS infrastructure using Terraform.
+## 🎬 The 30-second story
 
-The goal is simple: build infrastructure that is **reproducible, secure, observable and maintainable** — not just resources that work.
-
-## At a glance
-
-|                    |                                      |
-| :----------------- | :----------------------------------- |
-| **Cloud provider** | AWS                                  |
-| **Region**         | Mumbai (`ap-south-1`)                |
-| **Networking**     | VPC, 2 AZs, 4 subnets                |
-| **Compute**        | EC2 · Amazon Linux 2023 · `t3.micro` |
-| **Access**         | AWS Systems Manager                  |
-| **Monitoring**     | VPC Flow Logs · CloudWatch           |
-| **Infrastructure** | Terraform                            |
-| **Remote state**   | S3 · Versioning · Native locking     |
-
-## Architecture
-
-The infrastructure is split into a network layer, compute layer and AWS management services.
+**New to the cloud?** Think of this project as constructing a secure office building, where the blueprint *is* the builder.
 
 ```mermaid
-%%{init: {'theme':'base','themeVariables':{'primaryColor':'#EAF2FF','primaryTextColor':'#172B4D','primaryBorderColor':'#5276A7','lineColor':'#718096','secondaryColor':'#E9F7F1','tertiaryColor':'#F3F4F6','fontFamily':'Arial'}}}%%
-flowchart TB
+flowchart LR
+    A["📝 I write a<br/>blueprint"] --> B["🤖 A robot builder<br/>reads it"]
+    B --> C["🏢 A secure building<br/>appears in the cloud"]
+    C --> D["📹 Cameras record<br/>who comes and goes"]
 
-    Internet(("Internet"))
-
-    subgraph AWS["AWS ACCOUNT · ap-south-1"]
-        direction TB
-
-        subgraph NETWORK["NETWORK · VPC 10.0.0.0/16"]
-            direction TB
-            IGW["Internet Gateway"]
-
-            subgraph AZ1["Availability Zone · ap-south-1a"]
-                direction LR
-                PUB1["Public subnet"]
-                EC2["EC2 · t3.micro<br/>Amazon Linux 2023"]
-                PRIV1["Private subnet"]
-                PUB1 --> EC2
-            end
-
-            subgraph AZ2["Availability Zone · ap-south-1b"]
-                direction LR
-                PUB2["Public subnet"]
-                PRIV2["Private subnet"]
-            end
-
-            IGW --> PUB1
-            IGW --> PUB2
-        end
-
-        subgraph SECURITY["COMPUTE SECURITY"]
-            direction LR
-            SG["Security Group<br/>No inbound · HTTPS outbound"]
-            ROLE["IAM Instance Profile"]
-            SSM["Systems Manager<br/>Session Manager"]
-        end
-
-        subgraph OBSERVABILITY["OBSERVABILITY"]
-            direction LR
-            FLOW["VPC Flow Logs"]
-            CW["CloudWatch Log Group<br/>365-day retention"]
-            FLOW --> CW
-        end
-
-        subgraph STATE["TERRAFORM STATE"]
-            direction LR
-            TF["Terraform CLI"]
-            S3[("Amazon S3<br/>Encrypted · Versioned · Locked")]
-            TF --> S3
-        end
-
-        EC2 -.-> SG
-        EC2 -.-> ROLE
-        EC2 -->|"HTTPS · 443"| SSM
-        NETWORK -.-> FLOW
-    end
-
-    Internet --> IGW
-
-    classDef network fill:#EAF2FF,stroke:#5276A7,color:#172B4D,stroke-width:1.5px;
-    classDef compute fill:#DCEAFE,stroke:#2563EB,color:#172B4D,stroke-width:2px;
-    classDef security fill:#E9F7F1,stroke:#299764,color:#174D35;
-    classDef monitoring fill:#FFF4DF,stroke:#D69E36,color:#62430D;
-    classDef state fill:#F1EAFE,stroke:#8762C5,color:#40276B;
-
-    class IGW,PUB1,PUB2,PRIV1,PRIV2 network;
-    class EC2 compute;
-    class SG,ROLE,SSM security;
-    class FLOW,CW monitoring;
-    class TF,S3 state;
+    classDef a fill:#dbeafe,stroke:#2563eb,color:#1e3a8a,stroke-width:2px
+    classDef b fill:#ede9fe,stroke:#7c3aed,color:#4c1d95,stroke-width:2px
+    classDef c fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:2px
+    classDef d fill:#fef3c7,stroke:#d97706,color:#78350f,stroke-width:2px
+    class A a
+    class B b
+    class C c
+    class D d
 ```
 
-\<sub>Note: EC2 runs in the public subnet with an explicitly associated public IPv4 address. The security group has no inbound rules. Private subnets have no NAT Gateway or internet route. Terraform state is stored outside the VPC in S3.\</sub>
+| In plain English | In AWS language |
+|:--|:--|
+| 📝 The blueprint | Terraform code |
+| 🏙️ Your own fenced plot of land | VPC (Virtual Private Cloud) |
+| 🏘️ Two separate neighbourhoods, in case one has a power cut | Availability Zones |
+| 🚪 Rooms facing the street, and rooms at the back | Public and private subnets |
+| 💻 The computer doing the work | EC2 instance |
+| 💂 The guard at the door | Security Group |
+| 🪪 The staff ID card | IAM role |
+| 📞 An intercom, so the front door never has to open | Systems Manager |
+| 📹 The visitor log | VPC Flow Logs and CloudWatch |
+| 🗄️ The locked cabinet holding the building records | S3 remote state |
 
-## What has been implemented
+---
 
-| Area               | Implementation                                    |
-| ------------------ | ------------------------------------------------- |
-| VPC                | Custom `10.0.0.0/16` network                      |
-| Subnetting         | Public and private subnets across two AZs         |
-| Routing            | Internet Gateway and separate route tables        |
-| Compute            | Amazon Linux 2023 EC2 instance                    |
-| Remote access      | Session Manager, no SSH ingress                   |
-| IAM                | Dedicated EC2 role and instance profile           |
-| Security           | IMDSv2, encrypted EBS, restricted security groups |
-| Traffic monitoring | VPC Flow Logs to CloudWatch                       |
-| State management   | S3 backend with versioning and native locking     |
+## 🏗️ The big picture
 
-## Security decisions
+```mermaid
+flowchart TB
+    ADMIN(["👨‍💻 Administrator"])
+    NET(("🌐 Internet"))
 
-A few deliberate choices shape this architecture:
+    subgraph AWS["☁️ AWS · Mumbai · ap-south-1"]
+        SSM["📞 Systems Manager"]
 
-- **No SSH exposure:** administrative access through Systems Manager.
-- **Least privilege:** dedicated IAM roles rather than broad permissions.
-- **IMDSv2:** token-based instance metadata access is required.
-- **Encrypted storage:** encrypted gp3 root volume.
-- **Network visibility:** VPC Flow Logs capture all traffic.
-- **Protected state:** remote S3 state with versioning, encryption and locking.
-- **Cost awareness:** no NAT Gateway or unnecessary always-on networking services.
+        subgraph VPC["🏙️ VPC · 10.0.0.0/16"]
+            IGW{{"🚪 Internet Gateway"}}
 
-See [SECURITY-DECISIONS.md](SECURITY-DECISIONS.md) for the reasoning and trade-offs.
+            subgraph AZA["Availability Zone A · ap-south-1a"]
+                subgraph PUB1["🟢 Public subnet"]
+                    EC2["💻 EC2 t3.micro<br/>Amazon Linux 2023"]
+                end
+                PRIV1["🔒 Private subnet"]
+            end
 
-## Repository layout
+            subgraph AZB["Availability Zone B · ap-south-1b"]
+                PUB2["🟢 Public subnet"]
+                PRIV2["🔒 Private subnet"]
+            end
+        end
+
+        CW["📊 CloudWatch Logs"]
+        S3[("🗄️ S3<br/>Terraform state")]
+    end
+
+    ADMIN -->|"signs in"| SSM
+    EC2 -->|"outbound HTTPS"| IGW
+    IGW --> NET
+    IGW -.->|"route to"| PUB2
+    EC2 -.->|"reaches, via the gateway"| SSM
+    VPC -.->|"flow logs"| CW
+    ADMIN -->|"runs Terraform"| S3
+
+    classDef person fill:#dbeafe,stroke:#2563eb,color:#1e3a8a,stroke-width:2px
+    classDef compute fill:#ffedd5,stroke:#ea580c,color:#7c2d12,stroke-width:3px
+    classDef public fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef private fill:#e2e8f0,stroke:#475569,color:#0f172a
+    classDef service fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+
+    class ADMIN,NET person
+    class EC2 compute
+    class PUB2,IGW public
+    class PRIV1,PRIV2 private
+    class SSM,CW,S3 service
+```
+
+> **Good to know:** the private subnets have no NAT Gateway and no internet route. They are fully isolated, and there is no NAT bill.
+
+---
+
+## 🔐 Security
+
+### The front door stays shut
+
+Most servers are managed over SSH, which means leaving a port open for people to knock on. Here, **the server calls out, and nobody can call in.**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Admin as 👨‍💻 Admin
+    participant SSM as 📞 Systems Manager
+    participant EC2 as 💻 EC2 Server
+
+    EC2->>SSM: Calls out over HTTPS (443)
+    Admin->>SSM: Signs in and asks for a session
+    SSM->>SSM: Checks IAM permissions
+    SSM-->>EC2: Passes the request down the open line
+    EC2-->>Admin: Secure terminal, relayed through SSM
+    Note over Admin,EC2: No SSH keys. No port 22. No inbound rules.
+```
+
+### What gets through?
+
+```mermaid
+flowchart LR
+    BAD(["🕵️ Stranger on<br/>the internet"])
+    SG{"💂 Security Group"}
+    EC2["💻 EC2 Server"]
+    OUT["📞 AWS services"]
+
+    BAD -->|"❌ any inbound request"| SG
+    EC2 -->|"✅ HTTPS 443 only"| SG
+    SG -->|"allowed out"| OUT
+
+    classDef bad fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-width:2px
+    classDef guard fill:#fef3c7,stroke:#d97706,color:#78350f,stroke-width:2px
+    classDef good fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:2px
+    class BAD bad
+    class SG guard
+    class EC2,OUT good
+```
+
+### Layers of protection
+
+```mermaid
+flowchart TB
+    subgraph L1["🧱 Layer 1 · Network: no inbound access"]
+        subgraph L2["🪪 Layer 2 · Identity: dedicated IAM role"]
+            subgraph L3["🛡️ Layer 3 · Instance: IMDSv2 required"]
+                DATA[("🔐 Layer 4 · Data<br/>Encrypted gp3 disk")]
+            end
+        end
+    end
+
+    classDef core fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:3px
+    class DATA core
+```
+
+| Control | What is set up | Why it matters |
+|:--|:--|:--|
+| Server access | Session Manager | No SSH keys to lose or leak |
+| Security Group | No ingress, egress on 443 only | Nothing can start a connection to the server |
+| IAM | Dedicated EC2 role | The server has its own identity, with no stored access keys |
+| Metadata | IMDSv2 required | Makes credential theft much harder |
+| Disk | Encrypted gp3 volume | Data is unreadable at rest |
+| Traffic records | Flow Logs for all traffic, kept 365 days | A year of history to investigate |
+| Terraform state | Encrypted, versioned, locked | Protected, recoverable, one change at a time |
+
+📄 Trade-offs and reasoning: [SECURITY-DECISIONS.md](SECURITY-DECISIONS.md)
+
+### Nothing happens unrecorded
+
+```mermaid
+flowchart LR
+    T["🚦 Network traffic"] --> F["📹 VPC Flow Logs<br/>accepted and rejected"]
+    F --> C["📊 CloudWatch Logs"]
+    C --> R["🗓️ Kept for<br/>365 days"]
+
+    classDef m fill:#fef3c7,stroke:#d97706,color:#78350f,stroke-width:2px
+    class T,F,C,R m
+```
+
+---
+
+## ⚙️ From code to cloud
+
+Every change is checked and reviewed **before** it touches AWS.
+
+```mermaid
+flowchart LR
+    A["📝 Write"] --> B["📦 init"]
+    B --> C["🧹 fmt and<br/>validate"]
+    C --> D["🔍 Checkov<br/>security scan"]
+    D --> E["📋 plan"]
+    E --> F{"👀 Looks right?"}
+    F -->|"No"| A
+    F -->|"Yes"| G["🚀 apply"]
+    G --> H["☁️ Live"]
+
+    classDef code fill:#dbeafe,stroke:#2563eb,color:#1e3a8a,stroke-width:2px
+    classDef check fill:#fef3c7,stroke:#d97706,color:#78350f,stroke-width:2px
+    classDef ship fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:2px
+    class A,B code
+    class C,D,E,F check
+    class G,H ship
+```
+
+### Where the "memory" lives
+
+Terraform keeps a record of what it has built, called **state**. It is stored in S3, not on a laptop.
+
+```mermaid
+flowchart LR
+    CODE["📝 Code<br/>what I want"] --> TF{"🤖 Terraform<br/>compares"}
+    STATE[("🗄️ S3 state<br/>what it built")] <--> TF
+    REAL["☁️ AWS<br/>what exists"] <--> TF
+    TF --> PLAN["📋 Plan<br/>only the difference"]
+
+    classDef x fill:#ede9fe,stroke:#7c3aed,color:#4c1d95,stroke-width:2px
+    class CODE,TF,STATE,REAL,PLAN x
+```
+
+---
+
+## 🧰 Toolbox
+
+| Area | Tools |
+|:--|:--|
+| Infrastructure as Code | Terraform |
+| Compute and network | Amazon EC2, Amazon VPC |
+| Access and identity | AWS IAM, AWS Systems Manager |
+| Observability | VPC Flow Logs, Amazon CloudWatch |
+| Storage | Amazon S3 |
+| Security scanning | Checkov |
+
+<details>
+<summary><strong>📁 Project structure</strong></summary>
 
 ```text
 .
-├── backend.tf          # S3 remote state configuration
-├── ec2.tf              # EC2 instance and AMI lookup
-├── flow-logs.tf        # VPC Flow Logs and CloudWatch
-├── main.tf             # VPC, subnets and routing
-├── outputs.tf          # Infrastructure outputs
-├── provider.tf         # AWS provider and default tags
-├── security.tf         # IAM roles and security groups
-├── variables.tf        # Configurable inputs
-├── versions.tf         # Terraform and provider versions
+├── backend.tf              # Where state is stored
+├── provider.tf             # AWS provider settings
+├── versions.tf             # Version constraints
+├── variables.tf            # Inputs
+├── main.tf                 # Core infrastructure
+├── security.tf             # Security rules
+├── ec2.tf                  # Server
+├── flow-logs.tf            # Network monitoring
+├── outputs.tf              # Useful values after deploy
+├── .terraform.lock.hcl     # Locked provider versions
+├── .gitignore
 ├── SECURITY-DECISIONS.md
 └── README.md
 ```
 
-## Getting started
+</details>
 
-**Requirements:** Terraform, AWS CLI v2, Git, Checkov and the Session Manager plugin.
+---
 
-### 1. Clone
+## 🚀 Run it yourself
+
+**You need:** AWS CLI v2, Terraform, Git, Checkov and the Session Manager plugin.
+
+> [!IMPORTANT]
+> `backend.tf` points to the author's S3 bucket. Change it to your own bucket **before** running `terraform init`.
 
 ```bash
+# 1. Clone
 git clone https://github.com/Krips24/AWS-Terraform-Infrastructure.git
 cd AWS-Terraform-Infrastructure
-```
 
-### 2. Authenticate
-
-```bash
+# 2. Sign in to AWS
 aws login --remote --region ap-south-1
 aws sts get-caller-identity
-```
 
-### 3. Initialize and validate
-
-```bash
+# 3. Check
 terraform init
 terraform fmt -check -recursive
 terraform validate
-```
-
-### 4. Security scan
-
-```bash
 checkov -d . --framework terraform
-```
 
-### 5. Review and deploy
-
-```bash
+# 4. Review, then deploy
 terraform plan
 terraform apply
 ```
 
-Always review the plan before applying changes.
-
-**Backend note:** the current backend configuration points to the author's S3 bucket. Configure your own S3 bucket before initializing a copy of this project. Never use another person's Terraform state bucket.
-
-### Connect to EC2
+**Connect to the server:**
 
 ```bash
-terraform output ec2_instance_id
-aws ssm start-session --target <INSTANCE_ID>
+aws ssm start-session \
+  --target "$(terraform output -raw ec2_instance_id)" \
+  --region ap-south-1
 ```
-
-No SSH key or inbound SSH rule is required.
-
-## Cost awareness
-
-This is a learning environment, not a zero-cost deployment.
-
-Potential charges include:
-
-- EC2 instance runtime
-- EBS storage
-- Public IPv4 address
-- CloudWatch Logs ingestion and retention
-- S3 storage and requests
-
-The infrastructure avoids a NAT Gateway to reduce recurring costs. Resources and billing should be monitored, and unused infrastructure should be removed.
-
-## About
-
-**Krapansh Shrivastava**
-Full Stack Developer · DevOps Engineer · AWS Cloud
-
-[GitHub](https://github.com/Krips24) · [LinkedIn](https://www.linkedin.com/in/krapanshshrivastava/) · [Portfolio](https://krapansh-portfolio.vercel.app/)
 
 ---
 
-\<p align="center">
-&#x20; \<sub>Built to learn, engineer and document real-world AWS infrastructure practices.\</sub>
-\</p>
+## 💰 Cost
+
+> [!WARNING]
+> This is a learning environment, **not** a free one. EC2, EBS, public IPv4, CloudWatch Logs and S3 may all be charged.
+
+Skipping the NAT Gateway avoids its hourly charge. When you are done, clean up:
+
+```bash
+terraform destroy
+```
+
+Then check the AWS billing console for anything left over.
+
+---
+
+<p align="center">
+  <strong>Krapansh Shrivastava</strong><br>
+  Full Stack Developer · Cloud and DevOps · AWS Certified Solutions Architect – Associate
+  <br><br>
+  <a href="https://github.com/Krips24">GitHub</a> ·
+  <a href="https://www.linkedin.com/in/krapanshshrivastava/">LinkedIn</a> ·
+  <a href="https://krapansh-portfolio.vercel.app/">Portfolio</a>
+</p>
